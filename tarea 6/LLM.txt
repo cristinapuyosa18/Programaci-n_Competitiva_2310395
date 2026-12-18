@@ -1,0 +1,365 @@
+LLM utilizada: Claude Anthropic
+
+conversacion:
+
+- YO:
+
+#include <bits/stdc++.h> using namespace std; using ll = long long; using vi = vector<int>; using vll = vector<ll>; using pii = pair<int, int>; using vii = vector<pii>; #define all(x) (x).begin(), (x).end() #define pb push_back #define sz(x
+Pasted · 174 lines
+
+dado este ejercicio 
+QTREE - Query on a tree
+#tree
+
+You are given a tree (an acyclic undirected connected graph) with N nodes, and edges numbered 1, 2, 3...N-1.
+We will ask you to perform some instructions of the following form:
+
+CHANGE i ti : change the cost of the i-th edge to ti
+or
+QUERY a b : ask for the maximum edge cost on the path from node a to node b
+
+Input
+The first line of input contains an integer t, the number of test cases (t ≤ 20). t test cases follow.
+For each test case:
+
+In the first line there is an integer N (N ≤ 10000),
+In the next N-1 lines, the i-th line describes the i-th edge: a line with three integers a b c denotes an edge between a, b of cost c (c ≤ 1000000),
+The next lines contain instructions "CHANGE i ti" or "QUERY a b",
+The end of each test case is signified by the string "DONE".
+
+There is one blank line between successive tests.
+Output
+For each "QUERY" operation, write one integer representing its result.
+Example
+
+Input:
+1
+
+3
+1 2 1
+2 3 2
+QUERY 1 2
+CHANGE 1 3
+QUERY 1 2
+DONE
+
+Output:
+1
+3
+
+hice este codigo, busca un enfoque distinto al mio
+
+
+- CLAUDE:
+Te propongo un Link-Cut Tree con las aristas convertidas en nodos. Es muy distinto a HLD, aunque por dentro comparte la idea de partir el árbol en caminos.
+
+La idea
+
+1. Aristas como nodos. Un LCT agrega valores a nodos, no a aristas. Para cada arista i entre a y b creas un nodo extra n + i con valor c, y conectas a — (n+i) — b. Así tienes 2n - 1 nodos, los originales con valor 0, y el máximo de aristas en el camino a→b es el máximo de nodos en ese camino.
+
+2. Qué es un LCT. Es una colección de splay trees, cada uno representando un camino raíz-a-hoja del árbol (los "caminos preferidos"). La operación central es access(v), que hace que el camino de la raíz a v quede en un solo splay. Su costo amortizado es O(log n).
+
+3. Cómo respondes cada operación:
+
+QUERY a b: haces makeRoot(a) y access(b), y el splay de b contiene exactamente el camino a→b. El máximo es el agregado de ese splay.
+CHANGE i t: haces splay(n+i) y cambias su valor. Como queda en la raíz de su splay, solo recalculas su agregado.
+
+4. Qué necesitas en cada nodo: hijos ch[2], padre, valor, máximo del subárbol del splay y un bit rev para makeRoot, que invierte el camino con lazy propagation.
+
+Pistas para armarlo tú
+isRoot(x): ¿es x raíz de su splay? Es cuando el padre no lo tiene como hijo izquierdo ni derecho. Esa es la diferencia con un splay normal, porque el enlace al padre también sirve como "path-parent pointer".
+Antes de rotate o splay, hay que empujar el rev pendiente desde la raíz del splay hasta x.
+En access, el bucle sube de splay en splay, cortando el hijo derecho (lo que estaba "más abajo") y pegando el camino anterior.
+Como el árbol ya está dado, no necesitas link ni cut. Basta inicializar cada padre[nodo] con el padre del BFS (igual que haces ahora) y dejar que todo arranque como caminos sueltos.
+Por qué es distinta de HLD
+
+En HLD la descomposición en cadenas es estática (por tamaño de subárbol) y el segment tree se construye una vez. En el LCT la descomposición es dinámica: cambia con cada access. La complejidad es O(log n) amortizado por operación, contra tus O(log² n), aunque en la práctica con N ≤ 10000 ambas pasan sobradas.
+
+Para comprobar tu implementación
+
+Además del ejemplo del enunciado (1, 3), prueba con:
+
+1
+
+4
+1 2 5
+2 3 2
+2 4 7
+QUERY 3 4
+QUERY 1 3
+CHANGE 3 1
+QUERY 3 4
+DONE
+
+Salida esperada: 7, 5, 2.
+
+Si prefieres otra alternativa, también existe la descomposición por raíz cuadrada sobre las operaciones, más simple pero menos elegante. ¿Quieres que te dé más pistas sobre access o sobre el rev, que suelen ser lo más delicado?
+
+- YO:
+
+como harias el primer enfoque que me comentas, el mas elegante
+
+
+- CLAUDE:
+
+Lo armaría en tres capas, de abajo hacia arriba. Como prefieres hints, te doy hechas las piezas mecánicas y dejo contigo rotate, splay y access, que son el corazón.
+
+Capa 1: el splay "con path-parent"
+
+Arreglos de tamaño 2n + 1, con el nodo 0 como centinela (mx[0] = 0, sin hijos):
+
+cpp
+int ch[MAXN][2], fa[MAXN], val[MAXN], mx[MAXN];
+bool rev[MAXN];
+
+bool isRoot(int x) { return ch[fa[x]][0] != x && ch[fa[x]][1] != x; }
+
+void pushup(int x) { mx[x] = max({val[x], mx[ch[x][0]], mx[ch[x][1]]}); }
+
+void aplicarRev(int x) { swap(ch[x][0], ch[x][1]); rev[x] ^= 1; }
+
+void pushdown(int x) {
+    if (rev[x]) {
+        if (ch[x][0]) aplicarRev(ch[x][0]);
+        if (ch[x][1]) aplicarRev(ch[x][1]);
+        rev[x] = 0;
+    }
+}
+
+Con esta convención, rev[x] significa que los hijos de x ya están intercambiados, pero los de sus hijos todavía no. Si cambias la convención, cambia también pushdown, así que elige una y mantenla.
+
+Capa 2: lo que te toca escribir
+
+rotate(x): sube x sobre su padre y. Tres detalles:
+
+Solo debes enganchar x al abuelo z si y no era raíz de su splay. Si lo era, x hereda el fa[y] como path-parent, pero ningún hijo de z apunta a x. Por eso chequeas isRoot(y) antes de modificar nada.
+Averigua con ch[y][1] == x de qué lado estaba x, y usa ese bit para escribir las dos direcciones sin duplicar código.
+Termina con pushup(y) y luego pushup(x), en ese orden.
+
+splay(x):
+
+Guarda en una pila el camino de x hasta la raíz de su splay (subiendo con fa mientras !isRoot), y haz pushdown desde la raíz hacia abajo. Sin esto, las rotaciones operan sobre hijos desactualizados.
+Mientras !isRoot(x), aplica zig-zig o zig-zag según si x y su padre son hijos del mismo lado. El zig-zig rota primero el padre y luego x, y esa diferencia es lo que da el costo amortizado.
+
+access(x): pregúntate qué debe valer ch[x][1] al terminar, y qué pasa con lo que había ahí antes. El esquema es:
+
+last = 0
+for (y = x; y != 0; y = fa[y]):
+    splay(y)
+    ch[y][1] = last      // lo de abajo pasa a ser path-parent, lo anterior se pega
+    pushup(y)
+    last = y
+splay(x)
+
+Piensa por qué last empieza en 0 y por qué el splay(x) final es necesario.
+
+Capa 3: lo que ya sale componiendo
+cpp
+void makeRoot(int x) { access(x); aplicarRev(x); }   // access ya deja x en la raíz del splay
+
+void link(int x, int y) { makeRoot(x); fa[x] = y; }
+
+Construcción: para la arista i entre a y b, pon val[n+i] = c, y haz link(a, n+i) y link(n+i, b). Los nodos originales quedan con val = 0. Con esto no necesitas tu BFS.
+
+Operaciones:
+
+QUERY a b: makeRoot(a); access(b); y la respuesta es mx[b].
+CHANGE i t: splay(n+i); val[n+i] = t; pushup(n+i);. Funciona porque n+i queda como raíz de su splay y nada más agrega sobre él.
+
+Detalles prácticos: tienes que reiniciar los arreglos en cada caso de prueba, desde 0 hasta 2n, y recuerda que el tamaño es 2n, no n.
+
+Para comprobar
+
+Con el ejemplo del enunciado y el que te di antes ya cubres lo básico. Este fuerza varios makeRoot seguidos con raíces distintas:
+
+1
+
+5
+1 2 4
+1 3 9
+3 4 6
+3 5 2
+QUERY 2 4
+QUERY 4 5
+CHANGE 2 3
+QUERY 2 4
+QUERY 5 2
+DONE
+
+Salida esperada: 9, 6, 6, 4.
+
+Si te falla, el síntoma más común es que las consultas den bien hasta la primera con la raíz cambiada, y ahí empiecen los errores. Eso casi siempre apunta a un pushdown faltante en splay. Cuando tengas tu versión, pégala y la revisamos con diffs mínimos.
+
+- YO:
+
+como seria el archivo completo
+
+- CLAUDE:
+
+Aquí va completo. Sigue exactamente las tres capas que te describí.
+
+cpp
+#include <bits/stdc++.h>
+using namespace std;
+
+using ll = long long;
+using vi = vector<int>;
+using vll = vector<ll>;
+using pii = pair<int, int>;
+using vii = vector<pii>;
+
+#define all(x) (x).begin(), (x).end()
+#define pb push_back
+#define sz(x) ((int)(x).size())
+#define rep(i, a, b) for (int i = (a); i < (b); ++i)
+#define per(i, a, b) for (int i = (b) - 1; i >= (a); --i)
+
+// Link-Cut Tree con las aristas convertidas en nodos.
+// Nodos 1..n son los vertices (valor 0); el nodo n+i es la arista i (valor = costo).
+// QUERY a b: makeRoot(a), access(b) y el maximo del splay de b es la respuesta.
+// CHANGE i t: splay(n+i) y se cambia su valor.
+
+const int MAXN = 20005;  // 2n con n <= 10000
+
+int ch[MAXN][2], fa[MAXN], val[MAXN], mx[MAXN];
+bool rev[MAXN];
+
+bool isRoot(int x) { return ch[fa[x]][0] != x && ch[fa[x]][1] != x; }
+
+void pushup(int x) { mx[x] = max({val[x], mx[ch[x][0]], mx[ch[x][1]]}); }
+
+// rev[x] = los hijos de x ya estan intercambiados, los de sus hijos todavia no
+void aplicarRev(int x) {
+    swap(ch[x][0], ch[x][1]);
+    rev[x] ^= 1;
+}
+
+void pushdown(int x) {
+    if (rev[x]) {
+        if (ch[x][0]) aplicarRev(ch[x][0]);
+        if (ch[x][1]) aplicarRev(ch[x][1]);
+        rev[x] = 0;
+    }
+}
+
+void rotate(int x) {
+    int y = fa[x], z = fa[y];
+    int k = (ch[y][1] == x);
+    // solo engancho x al abuelo si y no era raiz de su splay
+    if (!isRoot(y)) ch[z][ch[z][1] == y] = x;
+    fa[x] = z;
+    ch[y][k] = ch[x][k ^ 1];
+    if (ch[x][k ^ 1]) fa[ch[x][k ^ 1]] = y;
+    ch[x][k ^ 1] = y;
+    fa[y] = x;
+    pushup(y);
+    pushup(x);
+}
+
+int pila[MAXN];
+
+void splay(int x) {
+    // empujo los rev pendientes desde la raiz del splay hasta x
+    int top = 0, y = x;
+    pila[top++] = y;
+    while (!isRoot(y)) {
+        y = fa[y];
+        pila[top++] = y;
+    }
+    while (top) pushdown(pila[--top]);
+
+    while (!isRoot(x)) {
+        int y = fa[x], z = fa[y];
+        if (!isRoot(y)) {
+            // zig-zig: roto primero el padre; zig-zag: roto x dos veces
+            if ((ch[y][0] == x) ^ (ch[z][0] == y)) rotate(x);
+            else rotate(y);
+        }
+        rotate(x);
+    }
+}
+
+void access(int x) {
+    int last = 0;
+    for (int y = x; y != 0; y = fa[y]) {
+        splay(y);
+        ch[y][1] = last;
+        pushup(y);
+        last = y;
+    }
+    splay(x);
+}
+
+void makeRoot(int x) {
+    access(x);
+    aplicarRev(x);
+}
+
+void link(int x, int y) {
+    makeRoot(x);
+    fa[x] = y;
+}
+
+int main() {
+    ios_base::sync_with_stdio(false);
+    cin.tie(NULL);
+    int t;
+    cin >> t;
+
+    while (t--) {
+        int n;
+        cin >> n;
+
+        // reinicio de 0 a 2n (el 0 es el centinela)
+        rep(i, 0, 2 * n + 1) {
+            ch[i][0] = ch[i][1] = 0;
+            fa[i] = val[i] = mx[i] = 0;
+            rev[i] = false;
+        }
+
+        rep(i, 1, n) {
+            int a, b, c;
+            cin >> a >> b >> c;
+            int e = n + i;
+            val[e] = mx[e] = c;
+            link(a, e);
+            link(e, b);
+        }
+
+        string op;
+        while (cin >> op) {
+            if (op == "DONE") {
+                break;
+            } else if (op == "CHANGE") {
+                int i, ti;
+                cin >> i >> ti;
+                int e = n + i;
+                splay(e);
+                val[e] = ti;
+                pushup(e);
+            } else if (op == "QUERY") {
+                int a, b;
+                cin >> a >> b;
+                makeRoot(a);
+                access(b);
+                cout << mx[b] << "\n";
+            }
+        }
+    }
+}
+Resultados para comprobar
+Entrada	Salida esperada
+Ejemplo del enunciado	1, 3
+Árbol de 4 nodos (QUERY 3 4, QUERY 1 3, CHANGE 3 1, QUERY 3 4)	7, 5, 2
+Árbol de 5 nodos con varios makeRoot	9, 6, 6, 4
+Dos detalles para que entiendas el porqué
+Zig-zig vs zig-zag en splay: si x y y son hijos del mismo lado, el XOR da 0 y se rota primero y (zig-zig). Si son de lados opuestos, da 1 y se rota x dos veces (zig-zag). Rotar siempre x en el caso zig-zig rompe la cota amortizada.
+link sin cut: como makeRoot(x) deja a x como raíz de su árbol y sin padre en el splay, basta poner fa[x] = y como path-parent. No hace falta ninguna otra estructura, y el árbol se arma solo con las n-1 aristas.
+
+Si algo no te cuadra al correrlo, pégame la salida y la revisamos con un diff mínimo.
+
+
+LO QUE APRENDI:
+
+
+En esta conversación aprendí a resolver el problema QTREE con un enfoque distinto al de Heavy-Light Decomposition, usando un Link-Cut Tree (LCT) que, al descomponer los caminos de forma dinámica, me permite bajar la complejidad de O(log^2(n)) a O(log n) amortizado por operación. Como esta estructura trabaja sobre valores en nodos y no en aristas, entendí que el truco está en transformar cada arista en un nodo auxiliar con su costo (dejando los vértices originales en cero), de manera que para consultar el máximo entre dos nodos basta con reacomodar la raíz con makeRoot y traer el camino con access, mientras que para actualizar un peso solo hace falta llevar ese nodo auxiliar a la cima con splay y modificar su valor. Además, comprendí cómo se arma todo en la práctica a partir de tres capas. Primero el manejo de punteros path-parent con isRoot y la propagación perezosa de reversiones antes de cada rotación, luego las rotaciones zig-zig y zig-zag para no perder el costo amortizado y depues operaciones de alto nivel como link, que incluso me permiten construir el árbol directamente sin necesidad de un BFS ni de la operación cut
